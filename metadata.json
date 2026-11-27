@@ -1,0 +1,6 @@
+{
+  "name": "DopplerLab",
+  "description": "Real-time acoustic Doppler simulator with live spectrogram curves, topographic terrain map, vehicle sound profiles, and dynamic speed and distance controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
