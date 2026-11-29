@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.VehicleProfile
@@ -71,7 +73,7 @@ fun ControlDeck(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             // Speed Slider Header
             Row(
@@ -91,23 +93,22 @@ fun ControlDeck(
                         text = stringResource(R.string.label_speed),
                         style = MaterialTheme.typography.titleSmall,
                         color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${speedMs.roundToInt()} m/s",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = speedAccent,
-                    )
-                    Text(
-                        text = "• $kmh km/h • M${String.format("%.2f", mach)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isSupersonic) DopplerCoral else TextMuted,
-                    )
-                }
+                Text(
+                    text = "${speedMs.roundToInt()} m/s • $kmh km/h • M${String.format("%.2f", mach)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSupersonic) DopplerCoral else speedAccent,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp),
+                )
             }
 
             Slider(
@@ -116,7 +117,7 @@ fun ControlDeck(
                 valueRange = DopplerPhysics.MIN_SPEED_MS..DopplerPhysics.MAX_SPEED_MS,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(34.dp)
                     .testTag("speed_slider"),
                 colors = SliderDefaults.colors(
                     thumbColor = speedAccent,
@@ -145,12 +146,16 @@ fun ControlDeck(
                         text = stringResource(R.string.label_distance),
                         style = MaterialTheme.typography.titleSmall,
                         color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 Text(
                     text = "${distanceM.roundToInt()} m",
                     style = MaterialTheme.typography.labelLarge,
                     color = DopplerEmerald,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -160,7 +165,7 @@ fun ControlDeck(
                 valueRange = DopplerPhysics.MIN_DISTANCE_M..DopplerPhysics.MAX_DISTANCE_M,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(34.dp)
                     .testTag("distance_slider"),
                 colors = SliderDefaults.colors(
                     thumbColor = DopplerEmerald,
@@ -169,7 +174,7 @@ fun ControlDeck(
                 ),
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Quick Action Row
             Row(
@@ -200,8 +205,10 @@ fun ControlDeck(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.action_reset_defaults),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -230,8 +237,10 @@ fun ControlDeck(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.action_reset_pass),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.LocalHospital
@@ -72,27 +71,31 @@ fun VehicleSelectorStrip(
                 ),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = vehicleIcon(vehicle),
                         contentDescription = stringResource(vehicle.labelRes),
                         tint = if (selected) accent else TextSecondary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Column {
                         Text(
                             text = stringResource(vehicle.labelRes),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) TextPrimary else TextSecondary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
-                            text = "${vehicle.baseFreqHz.toInt()} Hz • ${vehicle.defaultSpeedMs.toInt()} m/s",
+                            text = "${vehicle.baseFreqHz.toInt()}Hz • ${vehicle.defaultSpeedMs.toInt()}m/s",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) accent else TextMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

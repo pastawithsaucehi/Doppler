@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -32,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -136,21 +139,21 @@ fun DopplerSimulatorScreen(
 
             TelemetryStrip(telemetry = uiState.telemetry)
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             VehicleSelectorStrip(
                 selectedVehicle = uiState.selectedVehicle,
                 onSelectVehicle = viewModel::selectVehicle,
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 8.dp),
             ) {
                 val isWideLayout = maxWidth >= 680.dp
                 if (isWideLayout) {
@@ -203,8 +206,12 @@ fun DopplerSimulatorScreen(
                         )
                     }
                 } else {
+                    // Generous fixed-height cards in scrollable portrait layout so Note 8 font scaling never squishes Map/Spectrogram
+                    val scrollState = rememberScrollState()
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         TerrainMapCard(
@@ -222,8 +229,8 @@ fun DopplerSimulatorScreen(
                             onScrubRoadPass = viewModel::scrubRoadPass,
                             onSetSteerTarget = viewModel::setSteerTarget,
                             modifier = Modifier
-                                .weight(1.08f)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .height(245.dp),
                         )
                         SpectrogramCard(
                             simState = viewModel.simState,
@@ -231,8 +238,8 @@ fun DopplerSimulatorScreen(
                             showCurveGuide = uiState.showCurveGuide,
                             onToggleCurveGuide = viewModel::toggleCurveGuide,
                             modifier = Modifier
-                                .weight(0.92f)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .height(165.dp),
                         )
                         ControlDeck(
                             vehicle = uiState.selectedVehicle,
@@ -276,10 +283,13 @@ private fun HeaderBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = DopplerCyan.copy(alpha = 0.14f),
@@ -290,16 +300,19 @@ private fun HeaderBar(
                     contentDescription = stringResource(R.string.app_name),
                     tint = DopplerCyan,
                     modifier = Modifier
-                        .padding(7.dp)
-                        .size(20.dp),
+                        .padding(6.dp)
+                        .size(18.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
+                    fontSize = 18.sp,
                     color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -309,7 +322,9 @@ private fun HeaderBar(
                         text = phaseText,
                         style = MaterialTheme.typography.labelSmall,
                         color = phaseColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
             }
@@ -319,38 +334,26 @@ private fun HeaderBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
+            IconButton(
                 onClick = onOpenDsp,
-                shape = RoundedCornerShape(12.dp),
-                color = LabSurfaceElevated,
-                border = BorderStroke(1.dp, LabOutline),
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .size(44.dp)
                     .testTag("open_dsp_button"),
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = LabSurfaceElevated,
+                    contentColor = DopplerCyan,
+                ),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Memory,
-                        contentDescription = stringResource(R.string.action_dsp_info),
-                        tint = DopplerCyan,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.action_dsp_info),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextPrimary,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Memory,
+                    contentDescription = stringResource(R.string.action_dsp_info),
+                )
             }
 
             IconButton(
                 onClick = onToggleMute,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .testTag("mute_button"),
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = LabSurfaceElevated,
@@ -372,7 +375,7 @@ private fun HeaderBar(
             IconButton(
                 onClick = onTogglePlay,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .testTag("play_pause_button"),
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = if (isPlaying) DopplerCyan else LabSurfaceElevated,
@@ -440,20 +443,23 @@ private fun TelemetryMetricPill(
         border = BorderStroke(1.dp, LabOutline),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             horizontalAlignment = Alignment.Start,
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = value,
-                style = MonoReadoutStyle.copy(
-                    fontSize = MaterialTheme.typography.titleMedium.fontSize,
-                ),
+                style = MonoReadoutStyle.copy(fontSize = 14.sp),
                 color = valueColor,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

@@ -23,13 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +55,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,11 +155,95 @@ fun TerrainMapCard(
         color = LabSurface,
         border = BorderStroke(1.dp, LabOutline),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Canvas(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Dedicated non-overlapping Map Toolbar Strip
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { canvasSize = it }
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapModePill(
+                    label = stringResource(R.string.mode_road_pass),
+                    icon = Icons.Rounded.Route,
+                    selected = !freeSteerMode,
+                    accent = DopplerCyan,
+                    onClick = { onToggleSteerMode(false) },
+                    tag = "mode_road_pass_button",
+                )
+                MapModePill(
+                    label = stringResource(R.string.mode_free_steer),
+                    icon = Icons.Rounded.Gamepad,
+                    selected = freeSteerMode,
+                    accent = DopplerAmber,
+                    onClick = { onToggleSteerMode(true) },
+                    tag = "mode_free_steer_button",
+                )
+
+                Text(
+                    text = "${mapBiomeShort(vehicle.terrainType)} • ${String.format("%.1f", mapZoom)}x",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = { onAdjustZoom(-0.25f) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = LabSurfaceElevated,
+                        border = BorderStroke(1.dp, LabOutline),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("map_zoom_out_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = stringResource(R.string.action_zoom_out),
+                                tint = TextPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onAdjustZoom(0.25f) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = LabSurfaceElevated,
+                        border = BorderStroke(1.dp, LabOutline),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("map_zoom_in_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.action_zoom_in),
+                                tint = TextPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { canvasSize = it }
                     .pointerInput(freeSteerMode, pxPerMeter, speedMs, distanceM) {
                         detectTapGestures { offset ->
                             val w = size.width.toFloat().coerceAtLeast(1f)
@@ -481,127 +564,33 @@ fun TerrainMapCard(
                 )
             }
 
-            // Top-Left Interactive Mode Toggle (Road Pass vs Free Steer) + Compass
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MapModePill(
-                            label = stringResource(R.string.mode_road_pass),
-                            icon = Icons.Rounded.Route,
-                            selected = !freeSteerMode,
-                            accent = DopplerCyan,
-                            onClick = { onToggleSteerMode(false) },
-                            tag = "mode_road_pass_button",
-                        )
-                        MapModePill(
-                            label = stringResource(R.string.mode_free_steer),
-                            icon = Icons.Rounded.Gamepad,
-                            selected = freeSteerMode,
-                            accent = DopplerAmber,
-                            onClick = { onToggleSteerMode(true) },
-                            tag = "mode_free_steer_button",
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = LabSurfaceElevated.copy(alpha = 0.84f),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (freeSteerMode) R.string.hint_free_steer else R.string.hint_road_pass,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                }
+                // Scale Bar Label Bottom-Left
+                val scaleMeters = if (mapZoom >= 1.4f) 25 else 50
+                Text(
+                    text = "${scaleMeters}m",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 14.dp, bottom = 18.dp),
+                )
 
-                // Right Top: Biome + Compass N
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = LabSurfaceElevated.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, LabOutline),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Explore,
-                            contentDescription = "Compass North",
-                            tint = DopplerCyan,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "${mapBiomeShort(vehicle.terrainType)} • ${String.format("%.1f", mapZoom)}x",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary,
-                        )
-                    }
-                }
+                // Subtle hint pill bottom-right (non-intrusive)
+                Text(
+                    text = stringResource(
+                        if (freeSteerMode) R.string.hint_free_steer else R.string.hint_road_pass,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp, bottom = 8.dp),
+                )
             }
-
-            // Right-Bottom Zoom Controls (+ / -)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = LabSurfaceElevated.copy(alpha = 0.90f),
-                    border = BorderStroke(1.dp, LabOutline),
-                ) {
-                    Column {
-                        IconButton(
-                            onClick = { onAdjustZoom(0.25f) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("map_zoom_in_button"),
-                            colors = IconButtonDefaults.iconButtonColors(contentColor = TextPrimary),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.action_zoom_in),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { onAdjustZoom(-0.25f) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("map_zoom_out_button"),
-                            colors = IconButtonDefaults.iconButtonColors(contentColor = TextPrimary),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Remove,
-                                contentDescription = stringResource(R.string.action_zoom_out),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Scale Bar Label Bottom-Left
-            val scaleMeters = if (mapZoom >= 1.4f) 25 else 50
-            Text(
-                text = "${scaleMeters}m",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.88f),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 14.dp, bottom = 18.dp),
-            )
         }
     }
 }
@@ -639,6 +628,8 @@ private fun MapModePill(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (selected) TextPrimary else TextMuted,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -646,12 +637,12 @@ private fun MapModePill(
 
 private fun mapBiomeShort(terrainType: TerrainType): String {
     return when (terrainType) {
-        TerrainType.CITY_AVENUE -> "STREET BLOCK"
-        TerrainType.HIGHWAY_VALLEY -> "RIVER BRIDGE"
+        TerrainType.CITY_AVENUE -> "STREET"
+        TerrainType.HIGHWAY_VALLEY -> "RIVER"
         TerrainType.MOUNTAIN_PASS -> "AIRSTRIP"
-        TerrainType.CANYON_CORRIDOR -> "CANYON PASS"
-        TerrainType.CIRCUIT_TRACK -> "GP SECTOR"
-        TerrainType.RIDGE_SURVEY -> "PARK RIDGE"
+        TerrainType.CANYON_CORRIDOR -> "CANYON"
+        TerrainType.CIRCUIT_TRACK -> "CIRCUIT"
+        TerrainType.RIDGE_SURVEY -> "RIDGE"
     }
 }
 
