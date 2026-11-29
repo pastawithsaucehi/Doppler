@@ -22,10 +22,27 @@ class SpectrogramBuffer(
     private val colPixels = IntArray(height)
     private val rowEnergy = FloatArray(height)
     private val infernoLut = IntArray(256)
+    private val pinkTiltLut = FloatArray(height)
+    private val gaussLut = FloatArray(GAUSS_LUT_SIZE)
     private var prng = 0x2468ACE1
+
+    companion object {
+        private const val GAUSS_MAX_ARG = 6.0f
+        private const val GAUSS_LUT_SIZE = 129
+        private const val GAUSS_LUT_SCALE = (GAUSS_LUT_SIZE - 1) / GAUSS_MAX_ARG
+        private const val INV_MAX_ENERGY = 255f / 1.15f
+    }
 
     init {
         buildInfernoLut()
+        for (y in 0 until height) {
+            val freqNorm = 1f - (y.toFloat() / height.toFloat())
+            pinkTiltLut[y] = 1.0f - freqNorm * 0.65f
+        }
+        for (i in 0 until GAUSS_LUT_SIZE) {
+            val t = i.toFloat() / GAUSS_LUT_SCALE
+            gaussLut[i] = exp(-t.toDouble()).toFloat()
+        }
         clear()
     }
 
@@ -42,25 +59,24 @@ class SpectrogramBuffer(
         isSupersonicApproach: Boolean,
     ) {
         val maxFreq = vehicle.maxSpecFreqHz
-        val df = maxFreq / height.toFloat()
+        val invMaxFreq = 1.0f / maxFreq
 
-        // Clear energy accumulator
+        // Clear energy accumulator using precomputed pink-tilt LUT
         val noiseBase = (0.04f + vehicle.noiseWeight * 0.24f) * gain
         for (y in 0 until height) {
             prng = prng * 1664525 + 1013904223
-            val jitter = ((prng ushr 24) and 0xFF) / 255.0f
-            val freqNorm = 1f - (y.toFloat() / height.toFloat())
-            // Low-frequency rumble rolls off smoothly toward high frequencies
-            val pinkTilt = 1.0f - freqNorm * 0.65f
-            rowEnergy[y] = (noiseBase * pinkTilt * (0.55f + 0.45f * jitter)) + 0.02f * jitter
+            val jitter = ((prng ushr 24) and 0xFF) * (1.0f / 255.0f)
+            rowEnergy[y] = (noiseBase * pinkTiltLut[y] * (0.55f + 0.45f * jitter)) + 0.02f * jitter
         }
 
-        // Accumulate Gaussian spectral energy for each Doppler-shifted harmonic
+        // Accumulate Gaussian spectral energy via LUT (zero exp() calls per frame)
         val mults = vehicle.harmonicMultipliers
         val weights = vehicle.harmonicWeights
         val sigmaBins = if (vehicle == VehicleProfile.JET) 3.4f else 2.2f
         val invTwoSigmaSq = 1.0f / (2.0f * sigmaBins * sigmaBins)
         val intensityScale = (0.28f + 0.92f * gain) * if (isSupersonicApproach) 1.25f else 1.0f
+        val span = sigmaBins * 3.2f
+        val heightMinusOne = (height - 1).toFloat()
 
         val count = minOf(mults.size, weights.size)
         for (h in 0 until count) {
@@ -68,22 +84,28 @@ class SpectrogramBuffer(
             if (hFreq <= 0f || hFreq > maxFreq + 120f) continue
 
             // Y=0 is top (maxFreq), Y=height-1 is bottom (0 Hz)
-            val centerY = (1.0f - (hFreq / maxFreq)) * (height - 1)
+            val centerY = (1.0f - hFreq * invMaxFreq) * heightMinusOne
             val peakAmp = weights[h] * intensityScale
-            val minY = (centerY - sigmaBins * 3.2f).roundToInt().coerceIn(0, height - 1)
-            val maxY = (centerY + sigmaBins * 3.2f).roundToInt().coerceIn(0, height - 1)
+            val minY = (centerY - span).roundToInt().coerceIn(0, height - 1)
+            val maxY = (centerY + span).roundToInt().coerceIn(0, height - 1)
 
             for (y in minY..maxY) {
                 val dy = y - centerY
-                val gauss = exp((-dy * dy * invTwoSigmaSq).toDouble()).toFloat()
-                rowEnergy[y] += peakAmp * gauss
+                val arg = dy * dy * invTwoSigmaSq
+                if (arg < GAUSS_MAX_ARG) {
+                    val fIdx = arg * GAUSS_LUT_SCALE
+                    val idx0 = fIdx.toInt()
+                    val frac = fIdx - idx0
+                    val g0 = gaussLut[idx0]
+                    val gauss = if (idx0 + 1 < GAUSS_LUT_SIZE) g0 + (gaussLut[idx0 + 1] - g0) * frac else g0
+                    rowEnergy[y] += peakAmp * gauss
+                }
             }
         }
 
         // Map spectral energy to 256-entry thermal LUT
         for (y in 0 until height) {
-            val e = rowEnergy[y].coerceIn(0f, 1.15f) / 1.15f
-            val idx = (e * 255f).roundToInt().coerceIn(0, 255)
+            val idx = (rowEnergy[y] * INV_MAX_ENERGY).toInt().coerceIn(0, 255)
             colPixels[y] = infernoLut[idx]
         }
 

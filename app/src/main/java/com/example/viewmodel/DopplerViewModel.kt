@@ -90,7 +90,8 @@ class DopplerViewModel : ViewModel() {
         val clamped = newSpeedMs.coerceIn(DopplerPhysics.MIN_SPEED_MS, DopplerPhysics.MAX_SPEED_MS)
         _uiState.update { it.copy(speedMs = clamped) }
         val state = _uiState.value
-        simState.refreshAnalyticCurve(state.selectedVehicle, clamped, state.distanceM)
+        simState.recomputeSampleAndRefresh(state.selectedVehicle, clamped, state.distanceM, state.freeSteerMode)
+        if (!state.isPlaying) publishTelemetryNow()
         syncAudio(state)
     }
 
@@ -98,7 +99,8 @@ class DopplerViewModel : ViewModel() {
         val clamped = newDistanceM.coerceIn(DopplerPhysics.MIN_DISTANCE_M, DopplerPhysics.MAX_DISTANCE_M)
         _uiState.update { it.copy(distanceM = clamped) }
         val state = _uiState.value
-        simState.refreshAnalyticCurve(state.selectedVehicle, state.speedMs, clamped)
+        simState.recomputeSampleAndRefresh(state.selectedVehicle, state.speedMs, clamped, state.freeSteerMode)
+        if (!state.isPlaying) publishTelemetryNow()
         syncAudio(state)
     }
 
@@ -118,12 +120,12 @@ class DopplerViewModel : ViewModel() {
 
     fun setFreeSteerMode(enabled: Boolean) {
         _uiState.update { it.copy(freeSteerMode = enabled) }
+        val state = _uiState.value
         if (!enabled) {
-            val state = _uiState.value
             simState.steerTargetX = null
             simState.steerTargetY = null
-            simState.headingRad = 0f
-            simState.sourceY = simState.observerY - state.distanceM
+            simState.recomputeSampleAndRefresh(state.selectedVehicle, state.speedMs, state.distanceM, false)
+            if (!state.isPlaying) publishTelemetryNow()
         }
     }
 
@@ -162,9 +164,10 @@ class DopplerViewModel : ViewModel() {
         }
         simState.observerX = 0f
         simState.observerY = 0f
-        simState.refreshAnalyticCurve(vehicle, vehicle.defaultSpeedMs, vehicle.defaultDistanceM)
+        val state = _uiState.value
+        simState.recomputeSampleAndRefresh(vehicle, vehicle.defaultSpeedMs, vehicle.defaultDistanceM, state.freeSteerMode)
         publishTelemetryNow()
-        syncAudio(_uiState.value)
+        syncAudio(state)
     }
 
     fun setSteerTarget(worldX: Float?, worldY: Float?) {
@@ -223,7 +226,7 @@ class DopplerViewModel : ViewModel() {
 
     fun onFrameTick(dtSec: Float) {
         val state = _uiState.value
-        val sample = simState.step(
+        simState.step(
             dtSec = dtSec,
             vehicle = state.selectedVehicle,
             speedMs = state.speedMs,
@@ -235,25 +238,9 @@ class DopplerViewModel : ViewModel() {
         syncAudio(state)
 
         hudFrameCounter++
-        if (hudFrameCounter >= 4) {
+        if (hudFrameCounter >= 6) {
             hudFrameCounter = 0
-            _uiState.update { current ->
-                current.copy(
-                    telemetry = HudTelemetry(
-                        emittedFreqHz = sample.emittedFreqHz,
-                        observedFreqHz = sample.observedFreqHz,
-                        deltaFreqHz = sample.deltaFreqHz,
-                        detuneCents = sample.detuneCents,
-                        dopplerRatio = sample.dopplerRatio,
-                        lowpassCutoffHz = sample.lowpassCutoffHz,
-                        gain = sample.gain,
-                        radialDistanceM = sample.radialDistance,
-                        relativeDb = sample.relativeDb,
-                        phase = sample.phase,
-                        machNumber = sample.machNumber,
-                    ),
-                )
-            }
+            publishTelemetryNow()
         }
     }
 

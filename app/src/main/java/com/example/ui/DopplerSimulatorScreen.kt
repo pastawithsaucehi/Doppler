@@ -96,9 +96,10 @@ fun DopplerSimulatorScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(uiState.isPlaying) {
+        if (!uiState.isPlaying) return@LaunchedEffect
         var lastNanos = 0L
-        while (true) {
+        while (uiState.isPlaying) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dtSec = (frameNanos - lastNanos) / 1_000_000_000f

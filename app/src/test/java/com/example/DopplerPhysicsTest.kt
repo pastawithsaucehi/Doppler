@@ -3,6 +3,7 @@ package com.example
 import com.example.model.VehicleProfile
 import com.example.physics.DopplerPhase
 import com.example.physics.DopplerPhysics
+import com.example.physics.MutableDopplerSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -88,5 +89,33 @@ class DopplerPhysicsTest {
             assertTrue(vehicle.defaultDistanceM >= DopplerPhysics.MIN_DISTANCE_M)
             assertTrue(vehicle.harmonicMultipliers.size == vehicle.harmonicWeights.size)
         }
+    }
+
+    @Test
+    fun zeroAllocationCompute2DSampleIntoMatchesImmutableOutput() {
+        val mutable = MutableDopplerSample()
+        DopplerPhysics.compute2DSampleInto(
+            out = mutable,
+            srcX = -45f,
+            srcY = -18f,
+            velX = 72f,
+            velY = 12f,
+            obsX = 10f,
+            obsY = 5f,
+            emittedFreqHz = 520f,
+        )
+        val immutable = DopplerPhysics.compute2DSample(
+            srcX = -45f,
+            srcY = -18f,
+            velX = 72f,
+            velY = 12f,
+            obsX = 10f,
+            obsY = 5f,
+            emittedFreqHz = 520f,
+        )
+        assertEquals(immutable.observedFreqHz, mutable.observedFreqHz, 0.001f)
+        assertEquals(immutable.detuneCents, mutable.detuneCents, 0.001f)
+        assertEquals(immutable.gain, mutable.gain, 0.001f)
+        assertEquals(immutable.phase, mutable.phase)
     }
 }

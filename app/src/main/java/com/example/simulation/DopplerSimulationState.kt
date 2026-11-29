@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import com.example.model.VehicleProfile
 import com.example.physics.DopplerPhase
 import com.example.physics.DopplerPhysics
-import com.example.physics.DopplerSample
+import com.example.physics.MutableDopplerSample
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -31,6 +31,8 @@ class DopplerSimulationState {
 
     var renderTick by mutableIntStateOf(0)
         private set
+    var specRenderTick by mutableIntStateOf(0)
+        private set
 
     var simTimeSec: Float = 0f
     var sourceX: Float = -110f
@@ -51,12 +53,7 @@ class DopplerSimulationState {
     var nextRingIndex: Int = 0
     var specAccumulatorSec: Float = 0f
 
-    var currentSample: DopplerSample = DopplerPhysics.computeSample(
-        sourceX = -110f,
-        distancePerp = 14f,
-        speedMs = 90f,
-        emittedFreqHz = 360f,
-    )
+    val currentSample = MutableDopplerSample()
 
     fun resetPass(
         vehicle: VehicleProfile,
@@ -82,10 +79,11 @@ class DopplerSimulationState {
         }
         refreshAnalyticCurve(vehicle, speedMs, distanceM)
         val emitted = vehicle.currentEmittedFreq(simTimeSec)
-        currentSample = DopplerPhysics.compute2DSample(
-            sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+        DopplerPhysics.compute2DSampleInto(
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
         )
         renderTick++
+        specRenderTick++
     }
 
     fun clearWavefronts() {
@@ -107,6 +105,31 @@ class DopplerSimulationState {
             speedMs = speedMs,
             baseFreqHz = vehicle.baseFreqHz,
         )
+        specRenderTick++
+    }
+
+    fun recomputeSampleAndRefresh(
+        vehicle: VehicleProfile,
+        speedMs: Float,
+        distanceM: Float,
+        freeSteerMode: Boolean,
+    ) {
+        refreshAnalyticCurve(vehicle, speedMs, distanceM)
+        if (!freeSteerMode && !isDraggingVehicle) {
+            sourceY = observerY - distanceM
+            velX = speedMs
+            velY = 0f
+            headingRad = 0f
+        } else {
+            velX = cos(headingRad) * speedMs
+            velY = sin(headingRad) * speedMs
+        }
+        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        DopplerPhysics.compute2DSampleInto(
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+        )
+        renderTick++
+        specRenderTick++
     }
 
     fun step(
@@ -116,7 +139,7 @@ class DopplerSimulationState {
         distanceM: Float,
         isPlaying: Boolean,
         freeSteerMode: Boolean,
-    ): DopplerSample {
+    ): MutableDopplerSample {
         val clampedDt = dtSec.coerceIn(0f, 0.05f)
         halfPassSpan = DopplerPhysics.computeHalfPassSpan(speedMs, distanceM)
 
@@ -203,7 +226,8 @@ class DopplerSimulationState {
         }
 
         val emitted = vehicle.currentEmittedFreq(simTimeSec)
-        val sample = DopplerPhysics.compute2DSample(
+        DopplerPhysics.compute2DSampleInto(
+            out = currentSample,
             srcX = sourceX,
             srcY = sourceY,
             velX = velX,
@@ -212,7 +236,6 @@ class DopplerSimulationState {
             obsY = observerY,
             emittedFreqHz = emitted,
         )
-        currentSample = sample
 
         if (isPlaying) {
             specAccumulatorSec += clampedDt
@@ -221,18 +244,19 @@ class DopplerSimulationState {
                 specAccumulatorSec -= colInterval
                 if (specAccumulatorSec > colInterval) specAccumulatorSec = 0f
                 val isSupersonicApproach =
-                    sample.phase == DopplerPhase.SUPERSONIC && sample.radialVelocity > 0f
+                    currentSample.phase == DopplerPhase.SUPERSONIC && currentSample.radialVelocity > 0f
                 spectrogram.pushColumn(
                     vehicle = vehicle,
-                    observedFundamentalHz = sample.observedFreqHz,
-                    gain = sample.gain,
+                    observedFundamentalHz = currentSample.observedFreqHz,
+                    gain = currentSample.gain,
                     isSupersonicApproach = isSupersonicApproach,
                 )
+                specRenderTick++
             }
+            renderTick++
         }
 
-        renderTick++
-        return sample
+        return currentSample
     }
 
     fun moveVehicle(
@@ -254,11 +278,11 @@ class DopplerSimulationState {
             velY = sin(headingRad) * speedMs
         }
         val emitted = vehicle.currentEmittedFreq(simTimeSec)
-        val sample = DopplerPhysics.compute2DSample(
-            sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+        DopplerPhysics.compute2DSampleInto(
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
         )
-        currentSample = sample
         renderTick++
+        specRenderTick++
         return kotlin.math.abs(observerY - sourceY)
             .coerceIn(DopplerPhysics.MIN_DISTANCE_M, DopplerPhysics.MAX_DISTANCE_M)
     }
@@ -272,7 +296,7 @@ class DopplerSimulationState {
         vehicle: VehicleProfile,
         speedMs: Float,
         distanceM: Float,
-    ): DopplerSample {
+    ): MutableDopplerSample {
         halfPassSpan = DopplerPhysics.computeHalfPassSpan(speedMs, distanceM)
         sourceX = newSourceX.coerceIn(-halfPassSpan, halfPassSpan)
         sourceY = observerY - distanceM
@@ -280,18 +304,18 @@ class DopplerSimulationState {
         velY = 0f
         headingRad = 0f
         val emitted = vehicle.currentEmittedFreq(simTimeSec)
-        val sample = DopplerPhysics.compute2DSample(
-            sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+        DopplerPhysics.compute2DSampleInto(
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
         )
-        currentSample = sample
         spectrogram.pushColumn(
             vehicle = vehicle,
-            observedFundamentalHz = sample.observedFreqHz,
-            gain = sample.gain,
-            isSupersonicApproach = sample.phase == DopplerPhase.SUPERSONIC && sample.radialVelocity > 0f,
+            observedFundamentalHz = currentSample.observedFreqHz,
+            gain = currentSample.gain,
+            isSupersonicApproach = currentSample.phase == DopplerPhase.SUPERSONIC && currentSample.radialVelocity > 0f,
         )
         renderTick++
-        return sample
+        specRenderTick++
+        return currentSample
     }
 
     fun moveObserver(
@@ -306,10 +330,11 @@ class DopplerSimulationState {
             .toFloat()
             .coerceIn(DopplerPhysics.MIN_DISTANCE_M, DopplerPhysics.MAX_DISTANCE_M)
         val emitted = vehicle.currentEmittedFreq(simTimeSec)
-        currentSample = DopplerPhysics.compute2DSample(
-            sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+        DopplerPhysics.compute2DSampleInto(
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
         )
         renderTick++
+        specRenderTick++
         return newDist
     }
 }

@@ -117,7 +117,7 @@ fun SpectrogramCard(
                     .fillMaxWidth(),
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val tick = simState.renderTick
+                    val tick = simState.specRenderTick
                     @Suppress("UNUSED_VARIABLE")
                     val unusedTick = tick
 

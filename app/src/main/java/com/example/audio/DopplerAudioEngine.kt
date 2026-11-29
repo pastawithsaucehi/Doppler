@@ -8,7 +8,6 @@ import com.example.model.VehicleProfile
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.tanh
 
 /**
  * Low-latency Gain + Detune Node-Chain synthesizer optimized for Note 8 hardware.
@@ -245,8 +244,16 @@ class DopplerAudioEngine {
                 val filterCoeff = (smoothedCutoff * 6.28318f * invSampleRate).coerceIn(0.05f, 0.92f)
                 lpState += (oscSum - lpState) * filterCoeff
 
-                // Gain Node + rich master drive with tanh soft saturation limiter
-                val out = tanh((lpState * smoothedGain * 1.48f).toDouble()).toFloat()
+                // Gain Node + rich master drive with fast Padé tanh soft saturation limiter
+                val drive = lpState * smoothedGain * 1.48f
+                val out = when {
+                    drive >= 3f -> 1f
+                    drive <= -3f -> -1f
+                    else -> {
+                        val d2 = drive * drive
+                        drive * (27f + d2) / (27f + 9f * d2)
+                    }
+                }
                 pcmBuffer[i] = (out * 31500f).toInt().coerceIn(-32767, 32767).toShort()
             }
 

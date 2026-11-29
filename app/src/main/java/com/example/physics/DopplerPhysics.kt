@@ -29,6 +29,23 @@ data class DopplerSample(
     val phase: DopplerPhase,
 )
 
+class MutableDopplerSample(
+    var sourceX: Float = 0f,
+    var distancePerp: Float = 14f,
+    var radialDistance: Float = 110f,
+    var radialVelocity: Float = 0f,
+    var dopplerRatio: Float = 1f,
+    var detuneCents: Float = 0f,
+    var emittedFreqHz: Float = 360f,
+    var observedFreqHz: Float = 360f,
+    var deltaFreqHz: Float = 0f,
+    var machNumber: Float = 0f,
+    var gain: Float = 0.5f,
+    var lowpassCutoffHz: Float = 4500f,
+    var relativeDb: Float = 60f,
+    var phase: DopplerPhase = DopplerPhase.APPROACHING,
+)
+
 object DopplerPhysics {
     const val SPEED_OF_SOUND_MS = 343.0f
     const val INV_SPEED_OF_SOUND = 1.0f / SPEED_OF_SOUND_MS
@@ -36,11 +53,76 @@ object DopplerPhysics {
     const val MAX_SPEED_MS = 420.0f
     const val MIN_DISTANCE_M = 4.0f
     const val MAX_DISTANCE_M = 160.0f
+    private const val HALF_PI = (Math.PI * 0.5).toFloat()
 
     fun computeHalfPassSpan(speedMs: Float, distanceM: Float): Float {
         val speedSpan = speedMs * 2.2f
         val distSpan = distanceM * 2.1f
         return maxOf(95f, speedSpan, distSpan).coerceAtMost(560f)
+    }
+
+    /**
+     * Zero-allocation 2D vector Doppler calculation writing directly into [out].
+     */
+    fun compute2DSampleInto(
+        out: MutableDopplerSample,
+        srcX: Float,
+        srcY: Float,
+        velX: Float,
+        velY: Float,
+        obsX: Float,
+        obsY: Float,
+        emittedFreqHz: Float,
+    ) {
+        val dx = obsX - srcX
+        val dy = obsY - srcY
+        val distSq = dx * dx + dy * dy
+        val radialDistance = sqrt(distSq).coerceAtLeast(0.5f)
+        val invDist = 1.0f / radialDistance
+
+        val radialVelocity = (dx * velX + dy * velY) * invDist
+        val speedSq = velX * velX + velY * velY
+        val speedMs = sqrt(speedSq)
+        val mach = speedMs * INV_SPEED_OF_SOUND
+
+        val denom = (SPEED_OF_SOUND_MS - radialVelocity).coerceAtLeast(SPEED_OF_SOUND_MS * 0.14f)
+        val ratio = (SPEED_OF_SOUND_MS / denom).coerceIn(0.35f, 3.2f)
+        val detuneCents = (1200.0f * log2(ratio)).coerceIn(-1800f, 2000f)
+        val observedFreq = emittedFreqHz * ratio
+        val deltaFreq = observedFreq - emittedFreqHz
+
+        val refDist = 52.0f
+        val rawAmp = refDist / radialDistance.coerceAtLeast(4.0f)
+        val machBoost = if (mach >= 1.0f && radialDistance < 65f) 1.30f else 1.0f
+        val normCurve = atan((rawAmp * machBoost).toDouble()).toFloat() / HALF_PI
+        val gain = (0.22f + 0.78f * normCurve).coerceIn(0.22f, 1.0f)
+
+        val airFactor = (1.0f - (radialDistance / 280.0f).coerceIn(0f, 0.72f))
+        val lowpassCutoffHz = (1800f + 7700f * airFactor * airFactor).coerceIn(1800f, 9500f)
+
+        val relativeDb = (98f - 20f * kotlin.math.log10(radialDistance.coerceAtLeast(1f))).coerceIn(30f, 104f)
+
+        val phase = when {
+            mach >= 1.0f -> DopplerPhase.SUPERSONIC
+            abs(radialVelocity) <= maxOf(1.5f, speedMs * 0.08f) -> DopplerPhase.CPA
+            radialVelocity > 0f -> DopplerPhase.APPROACHING
+            else -> DopplerPhase.RECEDING
+        }
+
+        out.sourceX = srcX
+        out.distancePerp = abs(dy)
+        out.radialDistance = radialDistance
+        out.radialVelocity = radialVelocity
+        out.dopplerRatio = ratio
+        out.detuneCents = detuneCents
+        out.emittedFreqHz = emittedFreqHz
+        out.observedFreqHz = observedFreq
+        out.deltaFreqHz = deltaFreq
+        out.machNumber = mach
+        out.gain = gain
+        out.lowpassCutoffHz = lowpassCutoffHz
+        out.relativeDb = relativeDb
+        out.phase = phase
     }
 
     /**
@@ -58,59 +140,23 @@ object DopplerPhysics {
         obsY: Float,
         emittedFreqHz: Float,
     ): DopplerSample {
-        val dx = obsX - srcX
-        val dy = obsY - srcY
-        val distSq = dx * dx + dy * dy
-        val radialDistance = sqrt(distSq).coerceAtLeast(0.5f)
-        val invDist = 1.0f / radialDistance
-
-        // Radial velocity component toward the observer
-        val radialVelocity = (dx * velX + dy * velY) * invDist
-        val speedSq = velX * velX + velY * velY
-        val speedMs = sqrt(speedSq)
-        val mach = speedMs * INV_SPEED_OF_SOUND
-
-        val denom = (SPEED_OF_SOUND_MS - radialVelocity).coerceAtLeast(SPEED_OF_SOUND_MS * 0.14f)
-        val ratio = (SPEED_OF_SOUND_MS / denom).coerceIn(0.35f, 3.2f)
-        val detuneCents = (1200.0f * log2(ratio)).coerceIn(-1800f, 2000f)
-        val observedFreq = emittedFreqHz * ratio
-        val deltaFreq = observedFreq - emittedFreqHz
-
-        // Perceptual inverse-distance loudness with audible approach floor & smooth peak saturation
-        val refDist = 52.0f
-        val rawAmp = refDist / radialDistance.coerceAtLeast(4.0f)
-        val machBoost = if (mach >= 1.0f && radialDistance < 65f) 1.30f else 1.0f
-        val normCurve = atan((rawAmp * machBoost).toDouble()).toFloat() / (Math.PI.toFloat() * 0.5f)
-        val gain = (0.22f + 0.78f * normCurve).coerceIn(0.22f, 1.0f)
-
-        // Atmospheric high-frequency absorption lowpass cutoff (bright enough for phone speakers)
-        val airFactor = (1.0f - (radialDistance / 280.0f).coerceIn(0f, 0.72f))
-        val lowpassCutoffHz = (1800f + 7700f * airFactor * airFactor).coerceIn(1800f, 9500f)
-
-        val relativeDb = (98f - 20f * kotlin.math.log10(radialDistance.coerceAtLeast(1f))).coerceIn(30f, 104f)
-
-        val phase = when {
-            mach >= 1.0f -> DopplerPhase.SUPERSONIC
-            abs(radialVelocity) <= maxOf(1.5f, speedMs * 0.08f) -> DopplerPhase.CPA
-            radialVelocity > 0f -> DopplerPhase.APPROACHING
-            else -> DopplerPhase.RECEDING
-        }
-
+        val m = MutableDopplerSample()
+        compute2DSampleInto(m, srcX, srcY, velX, velY, obsX, obsY, emittedFreqHz)
         return DopplerSample(
-            sourceX = srcX,
-            distancePerp = abs(dy),
-            radialDistance = radialDistance,
-            radialVelocity = radialVelocity,
-            dopplerRatio = ratio,
-            detuneCents = detuneCents,
-            emittedFreqHz = emittedFreqHz,
-            observedFreqHz = observedFreq,
-            deltaFreqHz = deltaFreq,
-            machNumber = mach,
-            gain = gain,
-            lowpassCutoffHz = lowpassCutoffHz,
-            relativeDb = relativeDb,
-            phase = phase,
+            sourceX = m.sourceX,
+            distancePerp = m.distancePerp,
+            radialDistance = m.radialDistance,
+            radialVelocity = m.radialVelocity,
+            dopplerRatio = m.dopplerRatio,
+            detuneCents = m.detuneCents,
+            emittedFreqHz = m.emittedFreqHz,
+            observedFreqHz = m.observedFreqHz,
+            deltaFreqHz = m.deltaFreqHz,
+            machNumber = m.machNumber,
+            gain = m.gain,
+            lowpassCutoffHz = m.lowpassCutoffHz,
+            relativeDb = m.relativeDb,
+            phase = m.phase,
         )
     }
 
