@@ -45,6 +45,9 @@ class DopplerAudioEngine {
     private var activeVehicle = VehicleProfile.F1_CAR
 
     @Volatile
+    private var targetBoost = false
+
+    @Volatile
     private var running = false
 
     private var audioThread: Thread? = null
@@ -58,12 +61,14 @@ class DopplerAudioEngine {
         lowpassCutoffHz: Float,
         playing: Boolean,
         muted: Boolean,
+        boosted: Boolean = false,
     ) {
         activeVehicle = vehicle
         targetBaseFreqHz = emittedBaseFreqHz.coerceIn(40f, 3000f)
         targetDetuneCents = detuneCents.coerceIn(-1800f, 2000f)
         targetGain = if (playing && !muted) gain.coerceIn(0f, 1f) else 0f
         targetCutoffHz = lowpassCutoffHz.coerceIn(600f, 9500f)
+        targetBoost = boosted
     }
 
     fun start() {
@@ -193,11 +198,13 @@ class DopplerAudioEngine {
             val tDetune = targetDetuneCents
             val tGain = targetGain
             val tCutoff = targetCutoffHz
+            val boosted = targetBoost
 
             val multipliers = vehicle.harmonicMultipliers
             val weights = vehicle.harmonicWeights
             val harmonicCount = minOf(multipliers.size, weights.size, phases.size)
-            val noiseMix = vehicle.noiseWeight
+            val noiseMix = if (boosted) (vehicle.noiseWeight * 1.45f).coerceAtMost(0.75f) else vehicle.noiseWeight
+            val driveAmount = if (boosted) 2.15f else 1.48f
 
             // Exponential ramp coefficients (mirrors Web Audio setTargetAtTime tau ~ 14ms)
             val paramAlpha = 0.0045f
@@ -245,7 +252,7 @@ class DopplerAudioEngine {
                 lpState += (oscSum - lpState) * filterCoeff
 
                 // Gain Node + rich master drive with fast Padé tanh soft saturation limiter
-                val drive = lpState * smoothedGain * 1.48f
+                val drive = lpState * smoothedGain * driveAmount
                 val out = when {
                     drive >= 3f -> 1f
                     drive <= -3f -> -1f

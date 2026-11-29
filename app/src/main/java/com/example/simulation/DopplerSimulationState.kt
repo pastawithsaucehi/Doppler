@@ -1,6 +1,7 @@
 package com.example.simulation
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.example.model.VehicleProfile
@@ -22,12 +23,20 @@ class WavefrontRing {
 
 /**
  * Mutable high-frequency 2D simulation state read directly inside DrawScopes.
- * Supports both linear Road Pass mode and interactive 2D Free Steer mode + draggable Observer Mic.
+ * Zero per-frame heap allocations: includes 14 wavefront rings, 32-point vehicle trail,
+ * sonic boom shockwave detection, and decoupled 32Hz spectrogram tick.
  */
 class DopplerSimulationState {
     val spectrogram = SpectrogramBuffer(width = 220, height = 112)
     val wavefronts = Array(14) { WavefrontRing() }
     val analyticCurve = FloatArray(72)
+
+    val trailCapacity = 32
+    val trailX = FloatArray(trailCapacity)
+    val trailY = FloatArray(trailCapacity)
+    var trailHead: Int = 0
+    var trailCount: Int = 0
+    private var trailAccumSec: Float = 0f
 
     var renderTick by mutableIntStateOf(0)
         private set
@@ -53,12 +62,18 @@ class DopplerSimulationState {
     var nextRingIndex: Int = 0
     var specAccumulatorSec: Float = 0f
 
+    var sonicBoomFlash by mutableFloatStateOf(0f)
+    var sonicBoomCount by mutableIntStateOf(0)
+    private var wasApproachingForBoom: Boolean = true
+
     val currentSample = MutableDopplerSample()
 
     fun resetPass(
         vehicle: VehicleProfile,
         speedMs: Float,
         distanceM: Float,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
+        boosted: Boolean = false,
         clearSpectrogram: Boolean = false,
     ) {
         halfPassSpan = DopplerPhysics.computeHalfPassSpan(speedMs, distanceM)
@@ -73,14 +88,17 @@ class DopplerSimulationState {
         steerTargetY = null
         isDraggingVehicle = false
         lastEmitTimeSec = simTimeSec - 0.14f
+        sonicBoomFlash = 0f
+        wasApproachingForBoom = true
+        clearTrail()
         clearWavefronts()
         if (clearSpectrogram) {
             spectrogram.clear()
         }
-        refreshAnalyticCurve(vehicle, speedMs, distanceM)
-        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        refreshAnalyticCurve(vehicle, speedMs, distanceM, speedOfSoundMs)
+        val emitted = vehicle.currentEmittedFreq(simTimeSec, boosted)
         DopplerPhysics.compute2DSampleInto(
-            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted, speedOfSoundMs,
         )
         renderTick++
         specRenderTick++
@@ -92,10 +110,24 @@ class DopplerSimulationState {
         }
     }
 
+    fun clearTrail() {
+        trailHead = 0
+        trailCount = 0
+        trailAccumSec = 0f
+    }
+
+    private fun pushTrailPoint(x: Float, y: Float) {
+        trailX[trailHead] = x
+        trailY[trailHead] = y
+        trailHead = (trailHead + 1) % trailCapacity
+        if (trailCount < trailCapacity) trailCount++
+    }
+
     fun refreshAnalyticCurve(
         vehicle: VehicleProfile,
         speedMs: Float,
         distanceM: Float,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
     ) {
         halfPassSpan = DopplerPhysics.computeHalfPassSpan(speedMs, distanceM)
         DopplerPhysics.fillAnalyticCurve(
@@ -104,6 +136,7 @@ class DopplerSimulationState {
             distancePerp = distanceM,
             speedMs = speedMs,
             baseFreqHz = vehicle.baseFreqHz,
+            speedOfSoundMs = speedOfSoundMs,
         )
         specRenderTick++
     }
@@ -113,8 +146,10 @@ class DopplerSimulationState {
         speedMs: Float,
         distanceM: Float,
         freeSteerMode: Boolean,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
+        boosted: Boolean = false,
     ) {
-        refreshAnalyticCurve(vehicle, speedMs, distanceM)
+        refreshAnalyticCurve(vehicle, speedMs, distanceM, speedOfSoundMs)
         if (!freeSteerMode && !isDraggingVehicle) {
             sourceY = observerY - distanceM
             velX = speedMs
@@ -124,9 +159,9 @@ class DopplerSimulationState {
             velX = cos(headingRad) * speedMs
             velY = sin(headingRad) * speedMs
         }
-        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        val emitted = vehicle.currentEmittedFreq(simTimeSec, boosted)
         DopplerPhysics.compute2DSampleInto(
-            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted, speedOfSoundMs,
         )
         renderTick++
         specRenderTick++
@@ -139,16 +174,21 @@ class DopplerSimulationState {
         distanceM: Float,
         isPlaying: Boolean,
         freeSteerMode: Boolean,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
+        boosted: Boolean = false,
     ): MutableDopplerSample {
         val clampedDt = dtSec.coerceIn(0f, 0.05f)
-        halfPassSpan = DopplerPhysics.computeHalfPassSpan(speedMs, distanceM)
+        val effectiveSpeed = if (boosted) (speedMs * 1.18f).coerceAtMost(DopplerPhysics.MAX_SPEED_MS) else speedMs
+        halfPassSpan = DopplerPhysics.computeHalfPassSpan(effectiveSpeed, distanceM)
 
         if (isPlaying) {
             simTimeSec += clampedDt
+            if (sonicBoomFlash > 0f) {
+                sonicBoomFlash = (sonicBoomFlash - clampedDt * 1.45f).coerceAtLeast(0f)
+            }
 
             if (!isDraggingVehicle) {
                 if (freeSteerMode) {
-                    // 2D Interactive Steering toward user finger or smooth orbit around Observer
                     val tx = steerTargetX
                     val ty = steerTargetY
                     val desiredAngle = if (tx != null && ty != null) {
@@ -160,7 +200,6 @@ class DopplerSimulationState {
                             headingRad
                         }
                     } else {
-                        // Gentle autonomous figure-8 / orbit around observer when untouched
                         val orbitR = distanceM.coerceIn(14f, 65f)
                         val targetOrbitX = observerX + cos(simTimeSec * 0.85f) * orbitR * 1.6f
                         val targetOrbitY = observerY - distanceM * 0.65f + sin(simTimeSec * 1.7f) * (orbitR * 0.55f)
@@ -173,8 +212,8 @@ class DopplerSimulationState {
                     val turnRate = (5.2f * clampedDt).coerceAtMost(1f)
                     headingRad += angleDiff * turnRate
 
-                    velX = cos(headingRad) * speedMs
-                    velY = sin(headingRad) * speedMs
+                    velX = cos(headingRad) * effectiveSpeed
+                    velY = sin(headingRad) * effectiveSpeed
                     sourceX += velX * clampedDt
                     sourceY += velY * clampedDt
 
@@ -189,22 +228,29 @@ class DopplerSimulationState {
                         headingRad = -headingRad
                     }
                 } else {
-                    // Road Pass Mode
                     sourceY = observerY - distanceM
                     headingRad = 0f
-                    velX = speedMs
+                    velX = effectiveSpeed
                     velY = 0f
-                    sourceX += speedMs * clampedDt
+                    sourceX += effectiveSpeed * clampedDt
 
                     if (sourceX > halfPassSpan) {
                         sourceX = -halfPassSpan
                         clearWavefronts()
+                        clearTrail()
                         lastEmitTimeSec = simTimeSec - 0.14f
+                        wasApproachingForBoom = true
                     }
                 }
             }
 
-            val emitInterval = (0.19f - (speedMs / DopplerPhysics.MAX_SPEED_MS) * 0.08f)
+            trailAccumSec += clampedDt
+            if (trailAccumSec >= 0.033f) {
+                trailAccumSec = 0f
+                pushTrailPoint(sourceX, sourceY)
+            }
+
+            val emitInterval = (0.19f - (effectiveSpeed / DopplerPhysics.MAX_SPEED_MS) * 0.08f)
                 .coerceIn(0.10f, 0.19f)
             if (simTimeSec - lastEmitTimeSec >= emitInterval) {
                 val ring = wavefronts[nextRingIndex]
@@ -220,12 +266,12 @@ class DopplerSimulationState {
             }
         } else if (!freeSteerMode && !isDraggingVehicle) {
             sourceY = observerY - distanceM
-            velX = speedMs
+            velX = effectiveSpeed
             velY = 0f
             headingRad = 0f
         }
 
-        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        val emitted = vehicle.currentEmittedFreq(simTimeSec, boosted)
         DopplerPhysics.compute2DSampleInto(
             out = currentSample,
             srcX = sourceX,
@@ -235,9 +281,17 @@ class DopplerSimulationState {
             obsX = observerX,
             obsY = observerY,
             emittedFreqHz = emitted,
+            speedOfSoundMs = speedOfSoundMs,
         )
 
         if (isPlaying) {
+            val isApproachingNow = currentSample.radialVelocity > 0f
+            if (wasApproachingForBoom && !isApproachingNow && currentSample.machNumber >= 1.0f) {
+                sonicBoomFlash = 1.0f
+                sonicBoomCount++
+            }
+            wasApproachingForBoom = isApproachingNow
+
             specAccumulatorSec += clampedDt
             val colInterval = 1.0f / 32.0f
             if (specAccumulatorSec >= colInterval) {
@@ -249,7 +303,7 @@ class DopplerSimulationState {
                     vehicle = vehicle,
                     observedFundamentalHz = currentSample.observedFreqHz,
                     gain = currentSample.gain,
-                    isSupersonicApproach = isSupersonicApproach,
+                    isSupersonicApproach = isSupersonicApproach || boosted,
                 )
                 specRenderTick++
             }
@@ -265,10 +319,13 @@ class DopplerSimulationState {
         vehicle: VehicleProfile,
         speedMs: Float,
         freeSteerMode: Boolean,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
+        boosted: Boolean = false,
     ): Float {
         isDraggingVehicle = true
         sourceX = newSourceX.coerceIn(-halfPassSpan, halfPassSpan)
         sourceY = newSourceY.coerceIn(-160f, 55f)
+        pushTrailPoint(sourceX, sourceY)
         if (!freeSteerMode) {
             headingRad = 0f
             velX = speedMs
@@ -277,9 +334,9 @@ class DopplerSimulationState {
             velX = cos(headingRad) * speedMs
             velY = sin(headingRad) * speedMs
         }
-        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        val emitted = vehicle.currentEmittedFreq(simTimeSec, boosted)
         DopplerPhysics.compute2DSampleInto(
-            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted, speedOfSoundMs,
         )
         renderTick++
         specRenderTick++
@@ -296,6 +353,8 @@ class DopplerSimulationState {
         vehicle: VehicleProfile,
         speedMs: Float,
         distanceM: Float,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
+        boosted: Boolean = false,
     ): MutableDopplerSample {
         halfPassSpan = DopplerPhysics.computeHalfPassSpan(speedMs, distanceM)
         sourceX = newSourceX.coerceIn(-halfPassSpan, halfPassSpan)
@@ -303,9 +362,9 @@ class DopplerSimulationState {
         velX = speedMs
         velY = 0f
         headingRad = 0f
-        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        val emitted = vehicle.currentEmittedFreq(simTimeSec, boosted)
         DopplerPhysics.compute2DSampleInto(
-            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted, speedOfSoundMs,
         )
         spectrogram.pushColumn(
             vehicle = vehicle,
@@ -323,15 +382,17 @@ class DopplerSimulationState {
         newObsY: Float,
         vehicle: VehicleProfile,
         speedMs: Float,
+        speedOfSoundMs: Float = DopplerPhysics.SPEED_OF_SOUND_MS,
+        boosted: Boolean = false,
     ): Float {
         observerX = newObsX.coerceIn(-90f, 90f)
         observerY = newObsY.coerceIn(-40f, 45f)
         val newDist = hypot((observerX - sourceX).toDouble(), (observerY - sourceY).toDouble())
             .toFloat()
             .coerceIn(DopplerPhysics.MIN_DISTANCE_M, DopplerPhysics.MAX_DISTANCE_M)
-        val emitted = vehicle.currentEmittedFreq(simTimeSec)
+        val emitted = vehicle.currentEmittedFreq(simTimeSec, boosted)
         DopplerPhysics.compute2DSampleInto(
-            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted,
+            currentSample, sourceX, sourceY, velX, velY, observerX, observerY, emitted, speedOfSoundMs,
         )
         renderTick++
         specRenderTick++

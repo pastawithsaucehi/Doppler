@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,8 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Straighten
@@ -27,12 +32,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AcousticMedium
 import com.example.model.VehicleProfile
 import com.example.physics.DopplerPhysics
 import com.example.ui.theme.DopplerAmber
@@ -51,17 +59,21 @@ import kotlin.math.roundToInt
 @Composable
 fun ControlDeck(
     vehicle: VehicleProfile,
+    selectedMedium: AcousticMedium,
     speedMs: Float,
     distanceM: Float,
+    isBoosted: Boolean,
+    onSelectMedium: (AcousticMedium) -> Unit,
     onSpeedChange: (Float) -> Unit,
     onDistanceChange: (Float) -> Unit,
+    onSetBoosted: (Boolean) -> Unit,
     onResetDefaults: () -> Unit,
     onRestartPass: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val kmh = (speedMs * 3.6f).roundToInt()
-    val mach = speedMs / DopplerPhysics.SPEED_OF_SOUND_MS
-    val isSupersonic = speedMs >= DopplerPhysics.SPEED_OF_SOUND_MS
+    val mach = speedMs / selectedMedium.speedOfSoundMs
+    val isSupersonic = speedMs >= selectedMedium.speedOfSoundMs
     val speedAccent = if (isSupersonic) DopplerCoral else DopplerCyan
 
     Surface(
@@ -176,7 +188,71 @@ fun ControlDeck(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Quick Action Row
+            // Acoustic Medium Preset Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Air,
+                        contentDescription = stringResource(R.string.label_medium),
+                        tint = Color(selectedMedium.accentHex),
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.label_medium),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Text(
+                    text = "c = ${selectedMedium.speedOfSoundMs.roundToInt()} m/s",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(selectedMedium.accentHex),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AcousticMedium.entries.forEach { medium ->
+                    val selected = medium == selectedMedium
+                    val accent = Color(medium.accentHex)
+                    Surface(
+                        onClick = { onSelectMedium(medium) },
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (selected) accent.copy(alpha = 0.18f) else LabSurfaceElevated,
+                        border = BorderStroke(1.dp, if (selected) accent else LabOutline),
+                        modifier = Modifier.testTag("medium_chip_${medium.id}"),
+                    ) {
+                        Text(
+                            text = medium.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) TextPrimary else TextSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Quick Action Row: Defaults | Restart | Hold-to-Boost/Horn
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -192,7 +268,7 @@ fun ControlDeck(
                     border = BorderStroke(1.dp, LabOutline),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -202,13 +278,14 @@ fun ControlDeck(
                             tint = Color(vehicle.accentHex),
                             modifier = Modifier.size(16.dp),
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = stringResource(R.string.action_reset_defaults),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = TextPrimary,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -224,7 +301,7 @@ fun ControlDeck(
                     border = BorderStroke(1.dp, LabOutline),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -234,13 +311,59 @@ fun ControlDeck(
                             tint = DopplerAmber,
                             modifier = Modifier.size(16.dp),
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = stringResource(R.string.action_reset_pass),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = TextPrimary,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("boost_horn_button")
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    onSetBoosted(true)
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        onSetBoosted(false)
+                                    }
+                                },
+                            )
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isBoosted) DopplerCoral.copy(alpha = 0.28f) else LabSurfaceElevated,
+                    border = BorderStroke(1.dp, if (isBoosted) DopplerCoral else DopplerCoral.copy(alpha = 0.55f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = stringResource(R.string.action_boost),
+                            tint = DopplerCoral,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.action_boost),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isBoosted) DopplerCoral else TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

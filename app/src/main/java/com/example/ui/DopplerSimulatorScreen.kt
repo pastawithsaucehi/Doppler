@@ -42,6 +42,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +54,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.BuildConfig
 import com.example.R
 import com.example.physics.DopplerPhase
 import com.example.ui.components.ControlDeck
@@ -80,6 +83,20 @@ fun DopplerSimulatorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
+    val boomCount = viewModel.simState.sonicBoomCount
+
+    LaunchedEffect(boomCount) {
+        if (boomCount > 0) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    LaunchedEffect(uiState.isBoosted) {
+        if (uiState.isBoosted) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -173,6 +190,8 @@ fun DopplerSimulatorScreen(
                                 vehicle = uiState.selectedVehicle,
                                 speedMs = uiState.speedMs,
                                 distanceM = uiState.distanceM,
+                                speedOfSoundMs = uiState.selectedMedium.speedOfSoundMs,
+                                isBoosted = uiState.isBoosted,
                                 freeSteerMode = uiState.freeSteerMode,
                                 mapZoom = uiState.mapZoom,
                                 onToggleSteerMode = viewModel::setFreeSteerMode,
@@ -189,7 +208,9 @@ fun DopplerSimulatorScreen(
                             SpectrogramCard(
                                 simState = viewModel.simState,
                                 vehicle = uiState.selectedVehicle,
+                                specViewMode = uiState.specViewMode,
                                 showCurveGuide = uiState.showCurveGuide,
+                                onCycleSpecViewMode = viewModel::cycleSpecViewMode,
                                 onToggleCurveGuide = viewModel::toggleCurveGuide,
                                 modifier = Modifier
                                     .weight(1f)
@@ -198,10 +219,14 @@ fun DopplerSimulatorScreen(
                         }
                         ControlDeck(
                             vehicle = uiState.selectedVehicle,
+                            selectedMedium = uiState.selectedMedium,
                             speedMs = uiState.speedMs,
                             distanceM = uiState.distanceM,
+                            isBoosted = uiState.isBoosted,
+                            onSelectMedium = viewModel::selectMedium,
                             onSpeedChange = viewModel::updateSpeed,
                             onDistanceChange = viewModel::updateDistance,
+                            onSetBoosted = viewModel::setBoosted,
                             onResetDefaults = viewModel::resetVehicleDefaults,
                             onRestartPass = viewModel::restartPass,
                         )
@@ -220,6 +245,8 @@ fun DopplerSimulatorScreen(
                             vehicle = uiState.selectedVehicle,
                             speedMs = uiState.speedMs,
                             distanceM = uiState.distanceM,
+                            speedOfSoundMs = uiState.selectedMedium.speedOfSoundMs,
+                            isBoosted = uiState.isBoosted,
                             freeSteerMode = uiState.freeSteerMode,
                             mapZoom = uiState.mapZoom,
                             onToggleSteerMode = viewModel::setFreeSteerMode,
@@ -231,23 +258,29 @@ fun DopplerSimulatorScreen(
                             onSetSteerTarget = viewModel::setSteerTarget,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(245.dp),
+                                .height(236.dp),
                         )
                         SpectrogramCard(
                             simState = viewModel.simState,
                             vehicle = uiState.selectedVehicle,
+                            specViewMode = uiState.specViewMode,
                             showCurveGuide = uiState.showCurveGuide,
+                            onCycleSpecViewMode = viewModel::cycleSpecViewMode,
                             onToggleCurveGuide = viewModel::toggleCurveGuide,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(165.dp),
+                                .height(174.dp),
                         )
                         ControlDeck(
                             vehicle = uiState.selectedVehicle,
+                            selectedMedium = uiState.selectedMedium,
                             speedMs = uiState.speedMs,
                             distanceM = uiState.distanceM,
+                            isBoosted = uiState.isBoosted,
+                            onSelectMedium = viewModel::selectMedium,
                             onSpeedChange = viewModel::updateSpeed,
                             onDistanceChange = viewModel::updateDistance,
+                            onSetBoosted = viewModel::setBoosted,
                             onResetDefaults = viewModel::resetVehicleDefaults,
                             onRestartPass = viewModel::restartPass,
                         )
@@ -315,17 +348,29 @@ private fun HeaderBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = phaseColor.copy(alpha = 0.15f),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = phaseColor.copy(alpha = 0.15f),
+                    ) {
+                        Text(
+                            text = phaseText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = phaseColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
                     Text(
-                        text = phaseText,
+                        text = "v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = phaseColor,
+                        color = TextMuted,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
             }

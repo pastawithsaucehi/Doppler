@@ -97,6 +97,8 @@ fun TerrainMapCard(
     vehicle: VehicleProfile,
     speedMs: Float,
     distanceM: Float,
+    speedOfSoundMs: Float,
+    isBoosted: Boolean,
     freeSteerMode: Boolean,
     mapZoom: Float,
     onToggleSteerMode: (Boolean) -> Unit,
@@ -410,7 +412,38 @@ fun TerrainMapCard(
                     )
                 }
 
-                // 5. Isotropic Acoustic Wavefront Rings (NO non-isotropic distortion or duplicate rings!)
+                // 4b. Glowing Vehicle Motion Trail (zero-allocation ring buffer)
+                if (simState.trailCount >= 2) {
+                    val cap = simState.trailCapacity
+                    val count = simState.trailCount
+                    val startIdx = (simState.trailHead - count + cap) % cap
+                    val trailColor = if (isBoosted) DopplerCoral else Color(vehicle.accentHex)
+                    var prevX = 0f
+                    var prevY = 0f
+                    for (i in 0 until count) {
+                        val idx = (startIdx + i) % cap
+                        val sx = originX + simState.trailX[idx] * pxPerMeter
+                        val sy = originY + simState.trailY[idx] * pxPerMeter
+                        if (i > 0) {
+                            val t = i.toFloat() / count.toFloat()
+                            val dx = sx - prevX
+                            val dy = sy - prevY
+                            if (dx * dx + dy * dy < (w * 0.45f) * (w * 0.45f)) {
+                                drawLine(
+                                    color = trailColor.copy(alpha = t * (if (isBoosted) 0.78f else 0.48f)),
+                                    start = Offset(prevX, prevY),
+                                    end = Offset(sx, sy),
+                                    strokeWidth = (1.2f + t * 2.4f).dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                        }
+                        prevX = sx
+                        prevY = sy
+                    }
+                }
+
+                // 5. Isotropic Acoustic Wavefront Rings
                 val now = simState.simTimeSec
                 var observerHitStrength = 0f
                 val hitThresholdPx = 7.dp.toPx()
@@ -420,7 +453,7 @@ fun TerrainMapCard(
                     if (!ring.active) continue
                     val age = now - ring.emitTimeSec
                     if (age < 0f) continue
-                    val radiusPx = age * DopplerPhysics.SPEED_OF_SOUND_MS * pxPerMeter
+                    val radiusPx = age * speedOfSoundMs * pxPerMeter
                     if (radiusPx > maxVisRadius) continue
 
                     val rx = originX + ring.originX * pxPerMeter
@@ -445,25 +478,29 @@ fun TerrainMapCard(
 
                 // 6. Supersonic Mach Cone & Speed Wake oriented along 2D heading
                 val headingDeg = Math.toDegrees(simState.headingRad.toDouble()).toFloat()
-                if (speedMs >= 70f) {
-                    val wakeLen = (speedMs / DopplerPhysics.MAX_SPEED_MS * 56f).dp.toPx()
+                val effectiveSpeed = if (isBoosted) (speedMs * 1.18f).coerceAtMost(DopplerPhysics.MAX_SPEED_MS) else speedMs
+                if (effectiveSpeed >= 70f || isBoosted) {
+                    val wakeLen = ((effectiveSpeed / DopplerPhysics.MAX_SPEED_MS * 56f) + if (isBoosted) 18f else 0f).dp.toPx()
                     rotate(degrees = headingDeg, pivot = Offset(vehScreenX, vehScreenY)) {
                         drawLine(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, Color(vehicle.accentHex).copy(alpha = 0.50f)),
+                                colors = listOf(
+                                    Color.Transparent,
+                                    (if (isBoosted) DopplerCoral else Color(vehicle.accentHex)).copy(alpha = 0.65f),
+                                ),
                                 startX = vehScreenX - wakeLen,
                                 endX = vehScreenX,
                             ),
                             start = Offset(vehScreenX - wakeLen, vehScreenY),
                             end = Offset(vehScreenX, vehScreenY),
-                            strokeWidth = 3.dp.toPx(),
+                            strokeWidth = if (isBoosted) 4.5.dp.toPx() else 3.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
                     }
                 }
 
-                if (speedMs >= DopplerPhysics.SPEED_OF_SOUND_MS) {
-                    val sinMu = (DopplerPhysics.SPEED_OF_SOUND_MS / speedMs).coerceIn(0.1f, 0.999f)
+                if (effectiveSpeed >= speedOfSoundMs) {
+                    val sinMu = (speedOfSoundMs / effectiveSpeed).coerceIn(0.1f, 0.999f)
                     val muRad = asin(sinMu.toDouble()).toFloat()
                     val coneSlope = tan(muRad)
                     val trailLenPx = w * 0.52f
@@ -484,7 +521,16 @@ fun TerrainMapCard(
                     }
                 }
 
-                // 7. Draggable Observer Microphone Station + Wavefront Arrival Ripple
+                // 7. Draggable Observer Microphone Station + Wavefront Arrival & Sonic Boom Flash
+                val boomFlash = simState.sonicBoomFlash
+                if (boomFlash > 0.02f) {
+                    drawCircle(
+                        color = DopplerCoral.copy(alpha = boomFlash * 0.78f),
+                        radius = (16f + (1f - boomFlash) * 44f).dp.toPx(),
+                        center = Offset(obsScreenX, obsScreenY),
+                        style = Stroke(width = (2f + boomFlash * 2.5f).dp.toPx()),
+                    )
+                }
                 val pulseRadius = (13f + observerHitStrength * 9f).dp.toPx()
                 drawCircle(
                     color = DopplerEmerald.copy(alpha = 0.22f + observerHitStrength * 0.36f),
@@ -563,6 +609,26 @@ fun TerrainMapCard(
                     strokeWidth = 1.6.dp.toPx(),
                 )
             }
+
+                // Sonic Boom Alert Badge when shockwave hits Observer Mic
+                if (simState.sonicBoomFlash > 0.15f) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = DopplerCoral.copy(alpha = 0.92f),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sonic_boom_alert),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
 
                 // Scale Bar Label Bottom-Left
                 val scaleMeters = if (mapZoom >= 1.4f) 25 else 50
@@ -739,7 +805,39 @@ private fun DrawScope.drawDynamicCorridor(
             }
         }
 
-        VehicleProfile.AIRPLANE, VehicleProfile.JET, VehicleProfile.DRONE -> {
+        VehicleProfile.TRAIN -> {
+            val railH = (6.5f * pxPerMeter).coerceIn(12.dp.toPx(), 32.dp.toPx())
+            drawRect(
+                color = Color(0xFF1F242D).copy(alpha = 0.90f * alphaMult),
+                topLeft = Offset(0f, corridorY - railH * 0.55f),
+                size = Size(width, railH * 1.1f),
+            )
+            val tieStep = 10.dp.toPx()
+            var tx = 0f
+            while (tx < width) {
+                drawLine(
+                    color = Color(0xFF78716C).copy(alpha = 0.72f * alphaMult),
+                    start = Offset(tx, corridorY - railH * 0.45f),
+                    end = Offset(tx, corridorY + railH * 0.45f),
+                    strokeWidth = 2.dp.toPx(),
+                )
+                tx += tieStep
+            }
+            drawLine(
+                color = Color(0xFFE2E8F0).copy(alpha = 0.75f * alphaMult),
+                start = Offset(0f, corridorY - railH * 0.28f),
+                end = Offset(width, corridorY - railH * 0.28f),
+                strokeWidth = 1.4.dp.toPx(),
+            )
+            drawLine(
+                color = Color(0xFFE2E8F0).copy(alpha = 0.75f * alphaMult),
+                start = Offset(0f, corridorY + railH * 0.28f),
+                end = Offset(width, corridorY + railH * 0.28f),
+                strokeWidth = 1.4.dp.toPx(),
+            )
+        }
+
+        VehicleProfile.AIRPLANE, VehicleProfile.JET, VehicleProfile.DRONE, VehicleProfile.UFO -> {
             val accent = Color(vehicle.accentHex)
             drawLine(
                 color = accent.copy(alpha = 0.45f * alphaMult),
@@ -925,6 +1023,52 @@ private fun DrawScope.drawVehicleMarker(
                     }
                 }
                 drawCircle(color = Color.White, radius = 3.dp.toPx(), center = center)
+            }
+
+            VehicleProfile.TRAIN -> {
+                drawRoundRect(
+                    color = Color(0xFFFBBF24),
+                    topLeft = Offset(center.x - s * 1.55f, center.y - s * 0.56f),
+                    size = Size(s * 3.1f, s * 1.12f),
+                    cornerRadius = CornerRadius(3.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = Color(0xFF1E293B),
+                    topLeft = Offset(center.x + s * 0.65f, center.y - s * 0.42f),
+                    size = Size(s * 0.58f, s * 0.84f),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color(0xFFFEF08A),
+                    radius = 3.dp.toPx(),
+                    center = Offset(center.x + s * 1.55f, center.y),
+                )
+            }
+
+            VehicleProfile.UFO -> {
+                val pulse = 0.88f + 0.16f * sin(simTimeSec * 12f)
+                drawCircle(
+                    color = accent.copy(alpha = 0.28f),
+                    radius = s * 1.55f * pulse,
+                    center = center,
+                    style = Stroke(width = 1.6.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color(0xFF0F172A),
+                    radius = s * 1.12f,
+                    center = center,
+                )
+                drawCircle(
+                    color = accent,
+                    radius = s * 1.12f,
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color(0xFFE0F2FE),
+                    radius = s * 0.52f,
+                    center = center,
+                )
             }
         }
     }

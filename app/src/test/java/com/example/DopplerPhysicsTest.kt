@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.model.AcousticMedium
 import com.example.model.VehicleProfile
 import com.example.physics.DopplerPhase
 import com.example.physics.DopplerPhysics
@@ -117,5 +118,29 @@ class DopplerPhysicsTest {
         assertEquals(immutable.detuneCents, mutable.detuneCents, 0.001f)
         assertEquals(immutable.gain, mutable.gain, 0.001f)
         assertEquals(immutable.phase, mutable.phase)
+    }
+
+    @Test
+    fun acousticMediumChangesMachAndDopplerShift() {
+        val speed = 330f
+        val coldAir = DopplerPhysics.computeSample(
+            sourceX = -80f,
+            distancePerp = 20f,
+            speedMs = speed,
+            emittedFreqHz = 400f,
+            speedOfSoundMs = AcousticMedium.COLD_AIR.speedOfSoundMs,
+        )
+        val water = DopplerPhysics.computeSample(
+            sourceX = -80f,
+            distancePerp = 20f,
+            speedMs = speed,
+            emittedFreqHz = 400f,
+            speedOfSoundMs = AcousticMedium.WATER.speedOfSoundMs,
+        )
+        assertEquals(DopplerPhase.SUPERSONIC, coldAir.phase)
+        assertEquals(DopplerPhase.APPROACHING, water.phase)
+        assertTrue(coldAir.observedFreqHz > water.observedFreqHz)
+        assertTrue(VehicleProfile.UFO.currentEmittedFreq(0.25f, boosted = true) >= 520f)
+        assertTrue(VehicleProfile.TRAIN.currentEmittedFreq(0f, boosted = true) > VehicleProfile.TRAIN.baseFreqHz)
     }
 }

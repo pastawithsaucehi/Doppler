@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SportsMotorsports
 import androidx.compose.material.icons.rounded.Toys
+import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -108,9 +110,11 @@ private fun vehicleIcon(vehicle: VehicleProfile): ImageVector {
     return when (vehicle) {
         VehicleProfile.AMBULANCE -> Icons.Rounded.LocalHospital
         VehicleProfile.NORMAL_CAR -> Icons.Rounded.DirectionsCar
+        VehicleProfile.TRAIN -> Icons.Rounded.Train
         VehicleProfile.AIRPLANE -> Icons.Rounded.Flight
         VehicleProfile.JET -> Icons.Rounded.RocketLaunch
         VehicleProfile.F1_CAR -> Icons.Rounded.SportsMotorsports
         VehicleProfile.DRONE -> Icons.Rounded.Toys
+        VehicleProfile.UFO -> Icons.Rounded.AutoAwesome
     }
 }

@@ -73,6 +73,7 @@ object DopplerPhysics {
         obsX: Float,
         obsY: Float,
         emittedFreqHz: Float,
+        speedOfSoundMs: Float = SPEED_OF_SOUND_MS,
     ) {
         val dx = obsX - srcX
         val dy = obsY - srcY
@@ -83,10 +84,11 @@ object DopplerPhysics {
         val radialVelocity = (dx * velX + dy * velY) * invDist
         val speedSq = velX * velX + velY * velY
         val speedMs = sqrt(speedSq)
-        val mach = speedMs * INV_SPEED_OF_SOUND
+        val c = speedOfSoundMs.coerceAtLeast(100f)
+        val mach = speedMs / c
 
-        val denom = (SPEED_OF_SOUND_MS - radialVelocity).coerceAtLeast(SPEED_OF_SOUND_MS * 0.14f)
-        val ratio = (SPEED_OF_SOUND_MS / denom).coerceIn(0.35f, 3.2f)
+        val denom = (c - radialVelocity).coerceAtLeast(c * 0.14f)
+        val ratio = (c / denom).coerceIn(0.35f, 3.2f)
         val detuneCents = (1200.0f * log2(ratio)).coerceIn(-1800f, 2000f)
         val observedFreq = emittedFreqHz * ratio
         val deltaFreq = observedFreq - emittedFreqHz
@@ -139,9 +141,10 @@ object DopplerPhysics {
         obsX: Float,
         obsY: Float,
         emittedFreqHz: Float,
+        speedOfSoundMs: Float = SPEED_OF_SOUND_MS,
     ): DopplerSample {
         val m = MutableDopplerSample()
-        compute2DSampleInto(m, srcX, srcY, velX, velY, obsX, obsY, emittedFreqHz)
+        compute2DSampleInto(m, srcX, srcY, velX, velY, obsX, obsY, emittedFreqHz, speedOfSoundMs)
         return DopplerSample(
             sourceX = m.sourceX,
             distancePerp = m.distancePerp,
@@ -165,6 +168,7 @@ object DopplerPhysics {
         distancePerp: Float,
         speedMs: Float,
         emittedFreqHz: Float,
+        speedOfSoundMs: Float = SPEED_OF_SOUND_MS,
     ): DopplerSample {
         return compute2DSample(
             srcX = sourceX,
@@ -174,6 +178,7 @@ object DopplerPhysics {
             obsX = 0f,
             obsY = 0f,
             emittedFreqHz = emittedFreqHz,
+            speedOfSoundMs = speedOfSoundMs,
         )
     }
 
@@ -183,17 +188,19 @@ object DopplerPhysics {
         distancePerp: Float,
         speedMs: Float,
         baseFreqHz: Float,
+        speedOfSoundMs: Float = SPEED_OF_SOUND_MS,
     ) {
         val n = outFreqs.size
         if (n <= 1) return
         val safeDist = distancePerp.coerceAtLeast(1.0f)
+        val c = speedOfSoundMs.coerceAtLeast(100f)
         for (i in 0 until n) {
             val u = i.toFloat() / (n - 1).toFloat()
             val x = -halfSpan + u * (2f * halfSpan)
             val r = sqrt(x * x + safeDist * safeDist)
             val vr = (-x * speedMs) / r
-            val denom = (SPEED_OF_SOUND_MS - vr).coerceAtLeast(SPEED_OF_SOUND_MS * 0.14f)
-            val ratio = (SPEED_OF_SOUND_MS / denom).coerceIn(0.35f, 3.2f)
+            val denom = (c - vr).coerceAtLeast(c * 0.14f)
+            val ratio = (c / denom).coerceIn(0.35f, 3.2f)
             outFreqs[i] = baseFreqHz * ratio
         }
     }

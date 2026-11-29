@@ -7,15 +7,22 @@
     <string name="action_unmute">Unmute audio</string>
     <string name="action_reset_pass">Restart</string>
     <string name="action_reset_defaults">Defaults</string>
+    <string name="action_boost">Boost</string>
     <string name="action_toggle_curve">Curve</string>
     <string name="action_dsp_info">DSP</string>
     <string name="action_zoom_in">Zoom in</string>
     <string name="action_zoom_out">Zoom out</string>
     <string name="mode_road_pass">Road</string>
     <string name="mode_free_steer">Steer</string>
+    <string name="spec_mode_dual">Dual</string>
+    <string name="spec_mode_spec">Spec</string>
+    <string name="spec_mode_wave">Wave</string>
     <string name="label_spectrogram">SPECTROGRAM</string>
+    <string name="label_waveform">OSCILLOSCOPE</string>
+    <string name="label_dual_scope">SPEC + WAVE</string>
     <string name="label_speed">SPEED</string>
     <string name="label_distance">DISTANCE</string>
+    <string name="label_medium">MEDIUM</string>
     <string name="label_observer">MIC</string>
     <string name="label_emitted">EMITTED</string>
     <string name="label_observed">OBSERVED</string>
@@ -24,6 +31,7 @@
     <string name="phase_cpa">CPA</string>
     <string name="phase_receding">RECEDING</string>
     <string name="phase_supersonic">MACH</string>
+    <string name="sonic_boom_alert">SONIC BOOM!</string>
     <string name="hint_road_pass">Drag Vehicle or Mic</string>
     <string name="hint_free_steer">Drag Vehicle/Mic or steer</string>
     <string name="dsp_sheet_title">Low-Latency Gain &amp; Detune Node Chain</string>
@@ -31,8 +39,10 @@
     <string name="dsp_copied">Web Audio API code copied</string>
     <string name="vehicle_ambulance">Ambulance</string>
     <string name="vehicle_car">Normal Car</string>
+    <string name="vehicle_train">Train</string>
     <string name="vehicle_airplane">Airplane</string>
     <string name="vehicle_jet">Jet</string>
     <string name="vehicle_f1">F1 Car</string>
     <string name="vehicle_drone">Drone</string>
+    <string name="vehicle_ufo">UFO</string>
 </resources>
